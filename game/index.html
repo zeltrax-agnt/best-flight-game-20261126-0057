@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Skylark Courier — a mail-plane flight game</title>
+<style>
+  html, body { margin: 0; padding: 0; overflow: hidden; background: #0c1420; font-family: "Segoe UI", system-ui, sans-serif; }
+  #game { display: block; width: 100vw; height: 100vh; }
+  #hud { position: fixed; inset: 0; pointer-events: none; color: #eef4f8; text-shadow: 0 1px 3px rgba(0,0,0,.7); }
+  .panel { position: absolute; background: rgba(8, 18, 28, .55); border: 1px solid rgba(255,255,255,.25); border-radius: 10px; padding: 10px 14px; backdrop-filter: blur(2px); }
+  .panel .label { font-size: 11px; letter-spacing: .14em; opacity: .75; }
+  .panel .value { font-size: 26px; font-weight: 700; line-height: 1.1; }
+  #panel-alt { top: 16px; left: 16px; }
+  #panel-spd { top: 16px; left: 170px; }
+  #panel-hdg { top: 16px; left: 324px; }
+  #panel-thr { top: 16px; right: 16px; text-align: right; }
+  #panel-fuel { top: 96px; right: 16px; width: 190px; }
+  .fuel-track { height: 12px; background: rgba(255,255,255,.18); border-radius: 6px; margin-top: 6px; overflow: hidden; }
+  .fuel-fill { height: 100%; width: 100%; background: #37d67a; border-radius: 6px; transition: width .3s; }
+  .fuel-fill.low { background: #ff5a3c; }
+  #panel-score { top: 96px; left: 16px; }
+  #panel-objective { top: 16px; left: 50%; transform: translateX(-50%); text-align: center; min-width: 260px; }
+  #hud-arrow { display: inline-block; font-size: 30px; line-height: 1; color: #ffd23f; }
+  #hud-objective .value { font-size: 20px; }
+  #hud-msg { position: absolute; bottom: 96px; left: 50%; transform: translateX(-50%); font-size: 18px; font-weight: 600; background: rgba(8,18,28,.55); padding: 8px 18px; border-radius: 20px; }
+  #hud-stall { position: absolute; top: 42%; left: 50%; transform: translateX(-50%); color: #ff5a3c; font-size: 30px; font-weight: 800; letter-spacing: .1em; display: none; animation: blink .5s steps(2) infinite; }
+  @keyframes blink { 50% { opacity: .25; } }
+  #hud-banner { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); text-align: center; display: none; }
+  #hud-banner .banner-title { font-size: 42px; font-weight: 800; color: #ffd23f; }
+  #hud-banner .banner-sub { font-size: 18px; margin-top: 4px; }
+  #hud-controls { position: absolute; bottom: 16px; left: 16px; font-size: 13px; opacity: .85; background: rgba(8,18,28,.5); padding: 8px 12px; border-radius: 8px; line-height: 1.6; }
+  #hud-results { position: absolute; inset: 0; display: none; align-items: center; justify-content: center; background: rgba(4,10,18,.55); pointer-events: auto; }
+  .results-card { background: rgba(10, 24, 38, .92); border: 1px solid #ffd23f; border-radius: 14px; padding: 28px 36px; min-width: 340px; text-align: center; }
+  .results-card h2 { margin: 0 0 4px; color: #ffd23f; letter-spacing: .08em; }
+  .results-sub { opacity: .8; margin: 0 0 18px; }
+  .results-row { display: flex; justify-content: space-between; gap: 40px; padding: 6px 0; border-bottom: 1px solid rgba(255,255,255,.12); font-size: 17px; }
+  .results-hint { margin-top: 18px; opacity: .7; font-size: 14px; }
+  #title { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; flex-direction: column; background: linear-gradient(180deg, rgba(10,30,55,.25), rgba(6,16,30,.72)); color: #f2f6f9; text-align: center; pointer-events: none; }
+  #title h1 { font-size: 64px; margin: 0; letter-spacing: .04em; text-shadow: 0 3px 18px rgba(0,0,0,.6); }
+  #title h1 span { color: #ffd23f; }
+  #title p { font-size: 20px; max-width: 620px; margin: 14px 0 6px; }
+  #title .keys { font-size: 15px; opacity: .9; background: rgba(8,18,28,.6); padding: 10px 18px; border-radius: 10px; margin-top: 14px; line-height: 1.7; }
+  #title .start { margin-top: 18px; font-size: 18px; font-weight: 700; color: #ffd23f; animation: blink 1.2s steps(2) infinite; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three.module.min.js" } }
+</script>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="hud">
+  <div class="panel" id="panel-alt"><div class="label">ALTITUDE</div><div class="value" id="hud-alt">0 m</div></div>
+  <div class="panel" id="panel-spd"><div class="label">SPEED</div><div class="value" id="hud-spd">0 km/h</div></div>
+  <div class="panel" id="panel-hdg"><div class="label">HEADING</div><div class="value" id="hud-hdg">000° N</div></div>
+  <div class="panel" id="panel-thr"><div class="label">THROTTLE</div><div class="value" id="hud-thr">0%</div></div>
+  <div class="panel" id="panel-fuel"><div class="label" id="hud-fuel">FUEL 100%</div><div class="fuel-track"><div class="fuel-fill" id="hud-fuel-bar"></div></div></div>
+  <div class="panel" id="panel-score"><div class="label">SCORE · RINGS <span id="hud-rings">1/10</span></div><div class="value" id="hud-score">0</div><div class="label" style="margin-top:4px">TIME <span id="hud-timer" style="font-size:16px;color:#fff">00:00</span></div></div>
+  <div class="panel" id="panel-objective"><div class="label">OBJECTIVE</div><div class="value" id="hud-objective">Ring 1 of 10</div><div><span id="hud-arrow">▲</span> <span id="hud-dist">0 m</span></div></div>
+  <div id="hud-msg"></div>
+  <div id="hud-stall">⚠ STALL — THROTTLE UP</div>
+  <div id="hud-banner"></div>
+  <div id="hud-controls">↑/↓ pitch · ←/→ roll · Shift throttle up · Ctrl throttle down<br>C camera · drag mouse to look · R restart</div>
+  <div id="hud-results"></div>
+</div>
+<div id="title">
+  <h1>SKYLARK <span>COURIER</span></h1>
+  <p>A little mail plane, ten golden rings, one island runway. Fly the route, mind your fuel, and bring her home.</p>
+  <div class="keys">Arrows / WASD — pitch &amp; roll &nbsp;·&nbsp; Shift / Ctrl — throttle<br>C — cockpit camera &nbsp;·&nbsp; drag mouse — look around</div>
+  <div class="start">Press ENTER to take off</div>
+</div>
+<script type="module" src="./src/main.js"></script>
+</body>
+</html>
